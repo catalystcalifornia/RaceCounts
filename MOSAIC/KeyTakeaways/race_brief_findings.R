@@ -271,3 +271,6 @@ top3_dist <- top3 %>%
   select(-geolevel, -geoid)
 
 View(top3)
+
+
+dbDisconnect(con)
