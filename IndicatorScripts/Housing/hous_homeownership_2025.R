@@ -46,6 +46,7 @@ source(".\\Functions\\rdashared_functions.R")
 df <- prep_acs(df_wide_multigeo, table_code, cv_threshold, pop_threshold)
 
 df_screened <- dplyr::select(df, geoid, name, geolevel, ends_with("_pop"), ends_with("_raw"), ends_with("_rate"), everything(), -ends_with("003m"), -ends_with("003e"), -ends_with("_cv"))
+df_screened$name <- gsub("State Senate", "Senate", df_screened$name)
 
 d <- df_screened
 
