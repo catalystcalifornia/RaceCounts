@@ -218,6 +218,7 @@ df$geoname <- gsub(" city", "", df$geoname)
 df$geoname <- gsub(" town", "", df$geoname)
 df$geoname <- gsub(" CDP", "", df$geoname)
 df$geoname <- gsub(" City", "", df$geoname)
+df$geoname <- gsub("State Senate", "Senate", df$geoname)
 
 # Convert Nan and Inf values to NA
 df[sapply(df, is.nan)] <- NA

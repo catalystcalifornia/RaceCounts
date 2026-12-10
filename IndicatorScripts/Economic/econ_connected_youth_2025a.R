@@ -167,6 +167,7 @@ ppl_cs <- left_join(ppl, county_crosswalk, by=c("puma_id" = "puma"))   # join FI
 # sen_name <- sen_name[,1:2]
 # sen_name$NAME <- str_remove(sen_name$NAME,  "\\s*\\(.*\\)\\s*")  # clean geoname for sldl/sldu
 # sen_name$NAME <- gsub("; California", "", sen_name$NAME)
+# sen_name$NAME <- gsub("State ", "", sen_name$NAME)
 # names(sen_name) <- c("geoid", "geoname")
 # # View(sen_name)
 # 
