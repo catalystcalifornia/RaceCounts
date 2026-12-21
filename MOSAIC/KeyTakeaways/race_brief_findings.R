@@ -273,4 +273,148 @@ top3_dist <- top3 %>%
 View(top3)
 
 
+# ID which raced rates are better/worse than Total for MOSAIC Race Briefs
+### adapted from: W:/Project/RACE COUNTS/2025_v7/RC_Github/LF/RaceCounts/Data/export_rc_data.R
+# Set up workspace ----------------------------------------------------------------
+packages <- c("tidyverse", "RPostgres", "xfun", "usethis", "writexl", "openxlsx") 
+
+install_packages <- packages[!(packages %in% installed.packages()[,"Package"])]
+if(length(install_packages) > 0) {
+  install.packages(install_packages)
+} else {
+  print("All required packages are already installed.")
+}
+
+for(pkg in packages){
+  library(pkg, character.only = TRUE)
+}
+
+options(scipen=999) # disable scientific notation
+
+# Load PostgreSQL driver and databases --------------------------------------------------
+# create connection for rda database
+source("W:\\RDA Team\\R\\credentials_source.R")
+con <- connect_to_db("racecounts")
+
+# Update schema and year variables --------------------------------------------------
+curr_schema <- 'v7' # update each year, this field populates most table and file names automatically
+curr_yr <- '2025'   # update each year, this field populates most table and file names automatically
+
+
+
+# Fx to update race names ----------------------------------------------------
+update_race <- function(x) {
+  # x is the dataframe which must contain a column with standard RC postgres race names
+  x <- x %>%
+    mutate(new_race = case_when (
+      str_detect(race, "api") ~ "Asian / Native Hawaiian / Pacific Islander",
+      str_detect(race, "aian") ~ "American Indian / Alaska Native",
+      str_detect(race, "asian") ~ "Asian",
+      str_detect(race, "black") ~ "Black",
+      str_detect(race, "filipino") ~ "Filipinx",
+      str_detect(race, "latino") ~ "Latinx",
+      str_detect(race, "other") ~ "Another Race",
+      str_detect(race, "pacisl") ~ "Native Hawaiian / Pacific Islander",
+      race == "swana" ~ "Southwest Asian / North African",
+      race == "swanasa" ~ "Southwest Asian / North African / South Asian",
+      str_detect(race, "twoormor") ~ "Multiracial",
+      str_detect(race, "white") ~ "White",
+      str_detect(race, "total") ~ "Total",
+      TRUE ~ race
+    )
+    ) %>%
+    mutate(latinx_inclusive = case_when (
+      str_detect(race, "nh_") ~ "Non-Latinx",
+      str_detect(race, "total") ~ "Latinx-inclusive",
+      TRUE ~ "Latinx-inclusive"
+    )
+    ) %>%
+    relocate(new_race, .after = race) %>%
+    relocate(latinx_inclusive, .after = new_race)
+  
+  return(x)
+}
+
+
+# Load metadata tables and create RC table list ----------------------------------------------------
+# pull in geo level ids with name. I don't do this directly in the data in case names differ and we have issues merging later
+arei_race_multigeo_city <- dbGetQuery(con, paste0("SELECT geoid, name, geolevel FROM ", curr_schema, ".arei_race_multigeo")) %>% filter(geolevel == "place") %>% dplyr::rename(city_id = geoid, city_name = name) %>% select(-geolevel)
+
+arei_race_multigeo <- dbGetQuery(con, paste0("SELECT geoid, name, geolevel FROM ", curr_schema, ".arei_race_multigeo")) %>% filter(geolevel %in% c('county', 'state', 'sldu', 'sldl')) # used for leg, county, and state
+
+# pull in crosswalk to go from district to city
+crosswalk <- dbGetQuery(con, paste0("SELECT city_id, dist_id, total_enroll FROM ", curr_schema, ".arei_city_county_district_table"))
+
+rc_list_query <- paste0("SELECT table_name FROM information_schema.tables WHERE table_type='BASE TABLE' AND table_schema='", curr_schema, "' AND table_name LIKE '%_", curr_yr, "';")
+
+rc_list <- dbGetQuery(con, rc_list_query) %>% 
+  filter(!grepl("index", table_name))   # drop index table names
+
+source(".\\Functions\\Export_RCdata.R")
+
+# create county df for export
+geolevel <- 'county'
+df_county <- export_RCdata(rc_list, geolevel) %>%
+  select(-geolevel)
+
+# create state df for export
+geolevel <- 'state'
+df_state <- export_RCdata(rc_list, geolevel) %>%
+  select(-geolevel)
+
+# format race
+df_county <- update_race(df_county) %>%
+  select(-race) %>%
+  rename(race = new_race)
+
+df_state <- update_race(df_state) %>%
+  select(-race) %>%
+  rename(race = new_race)
+
+# County/State Indicator metadata table from curr_schema.arei_indicator_list_cntyst ------------------------------------------------------
+
+metadata <- dbGetQuery(con, paste0("SELECT * FROM ", curr_schema, ".arei_indicator_list_cntyst"))
+
+# Pull out the Total rate for each indicator
+total_rates <- df_state %>%
+  filter(race == "Total") %>%
+  select(indicator, total_rate = rate) %>%
+  left_join(metadata %>% select(api_name, arei_best), by = c("indicator"="api_name"))
+
+result <- df_state %>%
+  filter(race != "Total") %>%
+  left_join(total_rates, by = "indicator") %>%
+  mutate(
+    comparison = case_when(
+      is.na(rate) | is.na(total_rate)          ~ NA_character_,
+      rate == total_rate                       ~ "Same",
+      arei_best == "min" & rate < total_rate   ~ "Better",
+      arei_best == "min" & rate > total_rate   ~ "Worse",
+      arei_best == "max" & rate > total_rate   ~ "Better",
+      arei_best == "max" & rate < total_rate   ~ "Worse",
+      TRUE                                     ~ NA_character_
+    )
+  )
+# Pull out the Total rate for each indicator
+total_rates <- df_state %>%
+  filter(race == "Total") %>%
+  select(indicator, total_rate = rate) %>%
+  left_join(metadata %>% select(api_name, arei_best), by = c("indicator"="api_name"))
+
+result <- df_state %>%
+  filter(race != "Total") %>%
+  left_join(total_rates, by = "indicator") %>%
+  mutate(
+    comparison = case_when(
+      is.na(rate) | is.na(total_rate)          ~ NA_character_,
+      rate == total_rate                       ~ "Same",
+      arei_best == "min" & rate < total_rate   ~ "Better",
+      arei_best == "min" & rate > total_rate   ~ "Worse",
+      arei_best == "max" & rate > total_rate   ~ "Better",
+      arei_best == "max" & rate < total_rate   ~ "Worse",
+      TRUE                                     ~ NA_character_
+    )
+  )
+
+
 dbDisconnect(con)
